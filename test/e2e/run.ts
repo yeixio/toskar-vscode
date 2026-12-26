@@ -97,10 +97,11 @@ async function main(): Promise<void> {
   copyFileSync(join(__dirname, 'llama-server.js'), server)
   chmodSync(server, 0o755)
   const core = await startCore(binary, work)
-  // A computer over HTTPS that agrees keys with ML-KEM and nothing else.
+  // A computer over HTTPS that agrees keys with ML-KEM and nothing else. Its
+  // certificate is as Toskar makes them: VS Code can't read the other fixtures'.
   const fixtures = resolve(__dirname, '..', '..', 'test', 'fixtures')
   const hybrid = httpsServer(
-    { cert: readFileSync(join(fixtures, 'toskar-test.crt')), key: readFileSync(join(fixtures, 'toskar-test.key')), ecdhCurve: 'X25519MLKEM768' },
+    { cert: readFileSync(join(fixtures, 'toskar-expired.crt')), key: readFileSync(join(fixtures, 'toskar-expired.key')), ecdhCurve: 'X25519MLKEM768' },
     (_, res) => res.setHeader('Content-Type', 'application/json').end('[]'),
   )
   await new Promise<void>((done) => hybrid.listen(0, '127.0.0.1', done))

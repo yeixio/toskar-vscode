@@ -77,7 +77,7 @@ const cases: [string, () => Promise<void>][] = [
       const core = process.env.TOSKAR_E2E_CORE as string
       const result = await handler(async () => new Toskar(core, undefined))(request, context, stream, never)
       assert.equal(result && 'errorDetails' in result ? result.errorDetails : undefined, undefined)
-      assert.match(said.join(''), /You said: .*Name a lake/)
+      assert.match(said.join(''), /You said: [\s\S]*Name a lake/)
       const chats = (await (await fetch(`${core}/api/v1/conversations`)).json()) as { title: string }[]
       assert.ok(chats.some((c) => c.title.includes('Name a lake')), JSON.stringify(chats))
     },
