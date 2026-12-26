@@ -4,7 +4,7 @@
 // is trusted for that address. Nothing here imports vscode.
 
 import { createHash, X509Certificate } from 'node:crypto'
-import { connect, type TLSSocket } from 'node:tls'
+import { connect, createSecureContext, type TLSSocket } from 'node:tls'
 import { Agent, buildConnector } from 'undici'
 
 /** A pinned certificate: its PEM, and its SHA-256 as Toskar writes it. */
@@ -12,6 +12,22 @@ export interface Pin {
   pem: string
   fingerprint: string
 }
+
+/**
+ * How connections agree their keys: first with ML-KEM beside X25519, so what's
+ * recorded today can't be read by a quantum computer later (#19). VS Code's
+ * TLS library knows it but doesn't offer it unless asked. An older one, such
+ * as a remote server's Node, doesn't know it, and keeps its own choice.
+ */
+export const keyExchange: { ecdhCurve?: string } = (() => {
+  const ecdhCurve = 'X25519MLKEM768:X25519:P-256:P-384'
+  try {
+    createSecureContext({ ecdhCurve })
+    return { ecdhCurve }
+  } catch {
+    return {}
+  }
+})()
 
 /** sha256:<hex> of a certificate's DER bytes, as Toskar's tls_fingerprint. */
 export function fingerprintOf(der: Buffer): string {
@@ -30,7 +46,7 @@ export function shortOf(fingerprint: string): string {
  */
 export function readCertificate(host: string, port: number, timeoutMs = 10_000): Promise<Pin> {
   return new Promise((resolve, reject) => {
-    const socket = connect({ host, port, rejectUnauthorized: false, servername: isIP(host) ? undefined : host })
+    const socket = connect({ host, port, ...keyExchange, rejectUnauthorized: false, servername: isIP(host) ? undefined : host })
     socket.setTimeout(timeoutMs, () => socket.destroy(new Error('timed out')))
     socket.once('secureConnect', () => {
       const cert = socket.getPeerCertificate(false)
@@ -55,7 +71,7 @@ function isIP(host: string): boolean {
  * as its own root, and refused every connection.
  */
 export function pinnedAgent(pin: Pin): Agent {
-  const base = buildConnector({ rejectUnauthorized: false })
+  const base = buildConnector({ ...keyExchange, rejectUnauthorized: false })
   return new Agent({
     connect: (options, callback) =>
       base(options, (err, socket) => {

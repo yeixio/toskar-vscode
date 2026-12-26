@@ -3,15 +3,15 @@ import { createServer, type Server } from 'node:https'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { hostPort, readCertificate, shortOf } from '../src/pin'
+import { hostPort, keyExchange, readCertificate, shortOf } from '../src/pin'
 import { pair, Toskar } from '../src/toskar'
 
 const fixture = (name: string) => readFileSync(join(__dirname, 'fixtures', name), 'utf8')
 
 // Toskar over HTTPS with its own certificate, which no authority vouches
 // for, and another server with a different one.
-function serve(cert: string, key: string, onBody: (url: string, body: Record<string, unknown>) => unknown): Promise<{ server: Server; port: number }> {
-  const server = createServer({ cert: fixture(cert), key: fixture(key) }, async (req, res) => {
+function serve(cert: string, key: string, onBody: (url: string, body: Record<string, unknown>) => unknown, tls: { ecdhCurve?: string } = {}): Promise<{ server: Server; port: number }> {
+  const server = createServer({ cert: fixture(cert), key: fixture(key), ...tls }, async (req, res) => {
     let raw = ''
     for await (const chunk of req) raw += chunk
     res.setHeader('Content-Type', 'application/json')
@@ -66,6 +66,21 @@ describe('pinning', () => {
       expect(await new Toskar(`https://127.0.0.1:${expired.port}`, undefined, pin).running()).toEqual([])
     } finally {
       expired.server.close()
+    }
+  })
+
+  it('agrees keys with ML-KEM, which a computer that takes nothing else shows', async () => {
+    expect(keyExchange.ecdhCurve).toMatch(/^X25519MLKEM768:/)
+    const hybrid = await serve('toskar-test.crt', 'toskar-test.key', () => [], { ecdhCurve: 'X25519MLKEM768' })
+    const older = await serve('toskar-test.crt', 'toskar-test.key', () => [], { ecdhCurve: 'P-256' })
+    try {
+      for (const { port } of [hybrid, older]) {
+        const pin = await readCertificate('127.0.0.1', port)
+        expect(await new Toskar(`https://127.0.0.1:${port}`, undefined, pin).running()).toEqual([])
+      }
+    } finally {
+      hybrid.server.close()
+      older.server.close()
     }
   })
 
