@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs'
+import { createServer as httpsServer } from 'node:https'
 import { createServer as netServer, type AddressInfo } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -65,8 +66,9 @@ async function startCore(binary: string, work: string): Promise<{ url: string; p
   const log = join(work, 'core.log')
   const out = openSync(log, 'w')
   const proc = spawn(binary, ['-data-dir', join(work, 'core')], {
-    // Its own ports too, so a Toskar already on this computer isn't disturbed.
-    env: { ...process.env, TOSKAR_API_PORT: String(port), TOSKAR_INTERNAL_PORT: String(await freePort()), TOSKAR_DISCOVERY_ENABLED: 'false' },
+    // Its own ports too, so a Toskar already on this computer isn't disturbed,
+    // and no llama.cpp update, which would replace the scripted one.
+    env: { ...process.env, TOSKAR_API_PORT: String(port), TOSKAR_INTERNAL_PORT: String(await freePort()), TOSKAR_DISCOVERY_ENABLED: 'false', TOSKAR_RUNTIME_UPDATES: 'false' },
     stdio: ['ignore', out, out],
   })
   const url = `http://127.0.0.1:${port}`
@@ -95,6 +97,13 @@ async function main(): Promise<void> {
   copyFileSync(join(__dirname, 'llama-server.js'), server)
   chmodSync(server, 0o755)
   const core = await startCore(binary, work)
+  // A computer over HTTPS that agrees keys with ML-KEM and nothing else.
+  const fixtures = resolve(__dirname, '..', '..', 'test', 'fixtures')
+  const hybrid = httpsServer(
+    { cert: readFileSync(join(fixtures, 'toskar-test.crt')), key: readFileSync(join(fixtures, 'toskar-test.key')), ecdhCurve: 'X25519MLKEM768' },
+    (_, res) => res.setHeader('Content-Type', 'application/json').end('[]'),
+  )
+  await new Promise<void>((done) => hybrid.listen(0, '127.0.0.1', done))
   try {
     const file = join(work, 'scripted.gguf')
     writeFileSync(file, tinyGGUF())
@@ -116,13 +125,14 @@ async function main(): Promise<void> {
       cachePath: cache,
       extensionDevelopmentPath: root,
       extensionTestsPath: join(root, 'out', 'test', 'suite.js'),
-      extensionTestsEnv: { TOSKAR_E2E_CORE: core.url },
+      extensionTestsEnv: { TOSKAR_E2E_CORE: core.url, TOSKAR_E2E_HYBRID: `https://127.0.0.1:${(hybrid.address() as AddressInfo).port}` },
       launchArgs: [folder, '--user-data-dir', userData, '--disable-extensions', '--disable-workspace-trust', '--no-sandbox'],
     })
   } catch (err) {
     console.error(`Core's log:\n${readFileSync(core.log, 'utf8').slice(-3000)}`)
     throw err
   } finally {
+    hybrid.close()
     core.proc.kill()
   }
 }

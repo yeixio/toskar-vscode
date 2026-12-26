@@ -1,8 +1,4 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { createServer } from 'node:https'
-import type { AddressInfo } from 'node:net'
-import { join } from 'node:path'
 import * as vscode from 'vscode'
 import { handler } from '../../src/participant'
 import { readCertificate } from '../../src/pin'
@@ -107,20 +103,10 @@ const cases: [string, () => Promise<void>][] = [
   [
     'a computer over HTTPS agrees keys with ML-KEM',
     async () => {
-      // One that takes nothing else. VS Code's TLS library offers it only when asked.
-      const fixtures = join(__dirname, '..', '..', 'test', 'fixtures')
-      const server = createServer(
-        { cert: readFileSync(join(fixtures, 'toskar-test.crt')), key: readFileSync(join(fixtures, 'toskar-test.key')), ecdhCurve: 'X25519MLKEM768' },
-        (_, res) => res.setHeader('Content-Type', 'application/json').end('[]'),
-      )
-      await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
-      try {
-        const { port } = server.address() as AddressInfo
-        const pin = await readCertificate('127.0.0.1', port)
-        assert.deepEqual(await new Toskar(`https://127.0.0.1:${port}`, undefined, pin).running(), [])
-      } finally {
-        server.close()
-      }
+      // It takes nothing else, and VS Code's TLS library offers it only when asked.
+      const url = process.env.TOSKAR_E2E_HYBRID as string
+      const pin = await readCertificate('127.0.0.1', Number(new URL(url).port))
+      assert.deepEqual(await new Toskar(url, undefined, pin).running(), [])
     },
   ],
   [
