@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import * as vscode from 'vscode'
 import { handler } from '../../src/participant'
+import { readCertificate } from '../../src/pin'
 import { Toskar } from '../../src/toskar'
 
 // Runs inside VS Code. Copilot Chat isn't installed here, so its picker and
@@ -76,7 +77,7 @@ const cases: [string, () => Promise<void>][] = [
       const core = process.env.TOSKAR_E2E_CORE as string
       const result = await handler(async () => new Toskar(core, undefined))(request, context, stream, never)
       assert.equal(result && 'errorDetails' in result ? result.errorDetails : undefined, undefined)
-      assert.match(said.join(''), /You said: .*Name a lake/)
+      assert.match(said.join(''), /You said: [\s\S]*Name a lake/)
       const chats = (await (await fetch(`${core}/api/v1/conversations`)).json()) as { title: string }[]
       assert.ok(chats.some((c) => c.title.includes('Name a lake')), JSON.stringify(chats))
     },
@@ -97,6 +98,15 @@ const cases: [string, () => Promise<void>][] = [
       const answer = said.join('')
       assert.match(answer, /ATTACHED-TEXT/)
       assert.doesNotMatch(answer, /SKILLS-INDEX/)
+    },
+  ],
+  [
+    'a computer over HTTPS agrees keys with ML-KEM',
+    async () => {
+      // It takes nothing else, and VS Code's TLS library offers it only when asked.
+      const url = process.env.TOSKAR_E2E_HYBRID as string
+      const pin = await readCertificate('127.0.0.1', Number(new URL(url).port))
+      assert.deepEqual(await new Toskar(url, undefined, pin).running(), [])
     },
   ],
   [

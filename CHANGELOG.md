@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Connections to Toskar on another computer agree their keys with X25519MLKEM768, so traffic recorded today can't be read later by a quantum computer. Toskar already offered it, but VS Code didn't ask for it. A key and a computer's certificate are kept as before.
+
 ## 0.4.2
 
 - When Toskar says this editor's key can't drive its models, which Copilot Chat's model picker needs, VS Code now says so and offers the fix: **Connect Again** connects to the same computer with a code from Connect a device, shown by an Admin or the Owner, which turns it on for you; **Open API Access** opens the page where a key from API Access has it turned on. Before, Copilot Chat tried the request five more times and showed "502 this key can't drive a model directly".
